@@ -1,0 +1,28 @@
+id = "kittyv8"
+name = "KittyV8 Debugger"
+version = "1.0.0"
+description = "Web UI for V8/Frida memory workbench and Chrome DevTools (CDP)."
+author = "KittySploit Team"
+
+extension_type = "UI"
+entry_point = "src/main.py"
+
+[compatibility]
+kittysploit_min = "1.0.1"
+
+[permissions]
+network_access = true
+database_access = false
+sandbox_level = "standard"
+allowed_imports = ["frida", "websockets", "asyncio"]
+blocked_imports = []
+hooks = []
+events = []
+middlewares = []
+
+[metadata]
+price = 0.0
+currency = "EUR"
+license = "MIT"
+
+on_conflict = "overwrite"

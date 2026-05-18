@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KittyV8</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body class="dense">
+    <div class="app-shell">
+        <header class="topbar">
+            <div class="topbar-brand">
+                <img class="brand-logo" src="brand-logo.svg" width="40" height="40" alt="Kittysploit" decoding="async">
+                <div class="brand">
+                    <h1>KittyV8</h1>
+                </div>
+            </div>
+            <div class="target-dock" aria-label="Target controls">
+                <button id="btn-refresh-procs">Refresh</button>
+                <select id="proc-select">
+                    <option value="">Select a browser process...</option>
+                </select>
+                <button id="btn-attach" class="primary">Attach</button>
+                <button id="btn-refresh-ranges" disabled>Snapshot</button>
+                <select id="module-select" disabled>
+                    <option value="">Modules appear after attach</option>
+                </select>
+                <div id="process-info" class="header-note">Waiting for attach</div>
+            </div>
+            <div class="topbar-chrome" aria-label="Chrome DevTools launch">
+                <button id="btn-chrome-launch" type="button" class="primary" title="Detached Chromium/Chrome: --no-sandbox --remote-debugging-port --js-flags=--allow-natives-syntax --remote-allow-origins=*">Launch Chrome (CDP)</button>
+                <input type="text" id="chrome-binary" class="chrome-binary-input" placeholder="Binary (PATH)" autocomplete="off" aria-label="Chrome binary path (optional)">
+                <label class="chrome-temp-inline">
+                    <input type="checkbox" id="chrome-temp-profile" checked>
+                    <span>Temp profile</span>
+                </label>
+            </div>
+            <div class="topbar-meta">
+                <button id="btn-command-palette" class="ghost command-trigger" type="button">Command Ctrl+K</button>
+                <div id="target-summary" class="summary-pill">No target</div>
+                <div id="status-bar" class="status disconnected">Disconnected</div>
+            </div>
+        </header>
+
+        <main class="workspace">
+            <nav class="tabbar" aria-label="KittyV8 views">
+                <button class="tab-button active" type="button" data-tab="inspect">Inspect</button>
+                <button class="tab-button" type="button" data-tab="workbench">Workbench</button>
+                <button class="tab-button" type="button" data-tab="v8">V8</button>
+                <button class="tab-button" type="button" data-tab="primitive">Primitive</button>
+                <button class="tab-button" type="button" data-tab="modules">Modules</button>
+                <button class="tab-button" type="button" data-tab="lab">Frida Lab</button>
+                <button class="tab-button" type="button" data-tab="tracing">Tracing</button>
+                <button class="tab-button" type="button" data-tab="research">Research</button>
+                <button class="tab-button" type="button" data-tab="page">Page CDP</button>
+                <button class="tab-button" type="button" data-tab="logs">Logs</button>
+            </nav>
+
+            <section class="tab-panel active" data-panel="inspect">
+                <section class="panel map-panel">
+                    <div class="panel-heading">
+                        <h2>Memory Map</h2>
+                        <div id="range-count" class="panel-note">0 ranges</div>
+                    </div>
+                    <div class="map-toolbar">
+                        <input type="search" id="range-search" placeholder="Filter module, path, address">
+                        <select id="range-protection">
+                            <option value="all">Readable</option>
+                            <option value="rw-">RW</option>
+                            <option value="r-x">RX</option>
+                            <option value="r--">R</option>
+                            <option value="rwx">RWX</option>
+                        </select>
+                    </div>
+                    <div id="selected-range" class="selected-range">
+                        <span>No range selected</span>
+                    </div>
+                    <div id="range-list" class="range-list">
+                        <div class="placeholder">Attach to a process to load readable ranges.</div>
+                    </div>
+                </section>
+                <div class="resize-handle" data-layout="inspect" role="separator" aria-orientation="vertical" tabindex="0"></div>
+
+                <section class="panel inspector-panel">
+                    <div class="panel-heading">
+                        <h2>Inspector</h2>
+                        <div id="read-context" class="panel-note">No read yet</div>
+                    </div>
+
+                    <div id="selection-summary" class="selection-summary">
+                        <span>No address selected</span>
+                    </div>
+
+                    <div class="address-grid">
+                        <label class="field">
+                            <span>Address</span>
+                            <input type="text" id="mem-address" placeholder="Select a range">
+                        </label>
+                        <label class="field small">
+                            <span>Offset</span>
+                            <input type="text" id="mem-offset" value="0x0">
+                        </label>
+                        <label class="field small">
+                            <span>Size</span>
+                            <select id="mem-size">
+                                <option value="128">128</option>
+                                <option value="256" selected>256</option>
+                                <option value="512">512</option>
+                                <option value="1024">1024</option>
+                                <option value="4096">4096</option>
+                            </select>
+                        </label>
+                    </div>
+
+                    <div class="action-row">
+                        <button id="btn-use-range-start" disabled>Range Start</button>
+                        <button id="btn-prev-chunk" disabled>Prev</button>
+                        <button id="btn-next-chunk" disabled>Next</button>
+                        <button id="btn-read-mem" class="primary" disabled>Read</button>
+                        <button id="btn-analyze-v8" class="violet" disabled>Analyze V8</button>
+                    </div>
+
+                    <div class="copy-row">
+                        <button id="btn-copy-address" disabled>Copy Address</button>
+                        <button id="btn-copy-bytes" disabled>Copy Bytes</button>
+                        <button id="btn-copy-js" disabled>Copy as JS</button>
+                        <button id="btn-copy-python" disabled>Copy as Python</button>
+                    </div>
+
+                    <div class="viewer hex-only">
+                        <div class="viewer-header">
+                            <span class="col-address">Address</span>
+                            <span class="col-hex">Hex</span>
+                            <span class="col-ascii">ASCII</span>
+                        </div>
+                        <div id="hex-view" class="hex-view">
+                            <div class="placeholder">Select a range and read memory.</div>
+                        </div>
+                    </div>
+                </section>
+            </section>
+
+            <section class="tab-panel" data-panel="workbench">
+                <section class="panel search-panel">
+                    <div class="panel-heading">
+                        <h2>Memory Search</h2>
+                        <div id="search-status" class="panel-note">No search yet</div>
+                    </div>
+                    <div class="search-grid">
+                        <label class="field">
+                            <span>Mode</span>
+                            <select id="search-mode">
+                                <option value="hex">Hex</option>
+                                <option value="ascii">ASCII</option>
+                                <option value="regex">Regex</option>
+                                <option value="pointer">Pointer</option>
+                                <option value="u32">UInt32</option>
+                                <option value="u64">UInt64</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Query</span>
+                            <input type="text" id="search-query" placeholder="41 42 43, text, 0x41414141">
+                        </label>
+                        <label class="field small">
+                            <span>Scope</span>
+                            <select id="search-size">
+                                <option value="256">256</option>
+                                <option value="1024">1 KB</option>
+                                <option value="4096" selected>4 KB</option>
+                                <option value="65536">64 KB</option>
+                                <option value="1048576">1 MB</option>
+                            </select>
+                        </label>
+                        <button id="btn-search-memory" class="primary" disabled>Search</button>
+                    </div>
+                    <div id="search-results" class="search-results">
+                        <div class="placeholder">Search results appear here.</div>
+                    </div>
+                </section>
+                <div class="resize-handle" data-layout="workbench" role="separator" aria-orientation="vertical" tabindex="0"></div>
+
+                <section class="panel snapshots-panel">
+                    <div class="panel-heading">
+                        <h2>Snapshots</h2>
+                        <div id="snapshot-status" class="panel-note">No snapshots</div>
+                    </div>
+                    <div class="snapshot-actions">
+                        <button id="btn-snapshot-a" disabled>Capture A</button>
+                        <button id="btn-snapshot-b" disabled>Capture B</button>
+                        <button id="btn-diff-snapshots" class="primary" disabled>Diff A/B</button>
+                    </div>
+                    <div class="snapshot-summary">
+                        <div id="snapshot-a" class="snapshot-slot">A: empty</div>
+                        <div id="snapshot-b" class="snapshot-slot">B: empty</div>
+                    </div>
+                    <div id="diff-view" class="diff-view">
+                        <div class="placeholder">Snapshot diff appears here.</div>
+                    </div>
+                </section>
+
+                <section class="panel history-panel">
+                    <div class="panel-heading">
+                        <h2>History</h2>
+                        <div id="history-count" class="panel-note">0 reads</div>
+                    </div>
+                    <div id="history-list" class="history-list">
+                        <div class="placeholder">Read history appears here.</div>
+                    </div>
+                </section>
+            </section>
+
+            <section class="tab-panel" data-panel="v8">
+                <section class="panel v8-detail-panel">
+                    <div class="panel-heading">
+                        <h2>V8 Object View</h2>
+                        <div id="v8-current-target" class="panel-note">No analysis target</div>
+                    </div>
+                    <div class="v8-config-grid">
+                        <label class="field">
+                            <span>Profile</span>
+                            <select id="v8-profile-select">
+                                <option value="generic-pointer-compression">Generic V8 pointer compression</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Cage Base</span>
+                            <input type="text" id="v8-cage-base" placeholder="Auto inferred from object address">
+                        </label>
+                        <button id="btn-v8-infer-cage" disabled>Infer Cage</button>
+                    </div>
+                    <div class="v8-action-row">
+                        <button id="btn-v8-analyze-current" class="violet" disabled>Analyze Current Address</button>
+                    </div>
+                    <div class="viewer v8-viewer">
+                        <div class="viewer-header">
+                            <span class="col-offset">Offset</span>
+                            <span class="col-field">Field</span>
+                            <span class="col-hex">Raw</span>
+                            <span class="col-kind">Decoded</span>
+                        </div>
+                        <div id="v8-view" class="hex-view">
+                            <div class="placeholder">V8 analysis output appears here.</div>
+                        </div>
+                    </div>
+                </section>
+                <div class="resize-handle" data-layout="v8" role="separator" aria-orientation="vertical" tabindex="0"></div>
+                <section class="panel v8-side-panel">
+                    <div class="panel-heading">
+                        <h2>Graph & Import</h2>
+                        <div id="v8-profile-info" class="panel-note">No profile loaded</div>
+                    </div>
+                    <div class="leak-import">
+                        <label class="field">
+                            <span>Leak / Script Output</span>
+                            <textarea id="v8-leak-input" placeholder="Paste logs, leaks, or Frida output containing 0x... addresses"></textarea>
+                        </label>
+                        <button id="btn-import-leak">Import Addresses</button>
+                    </div>
+                    <div id="leak-candidates" class="leak-candidates">
+                        <div class="placeholder">Imported address candidates appear here.</div>
+                    </div>
+                    <div class="object-graph-heading">
+                        <h3>Object Graph</h3>
+                        <button id="btn-clear-v8-graph" class="ghost">Clear</button>
+                    </div>
+                    <div id="v8-graph" class="v8-graph">
+                        <div class="placeholder">Analyze V8 objects to build a pointer graph.</div>
+                    </div>
+                </section>
+            </section>
+
+            <section class="tab-panel" data-panel="primitive">
+                <section class="panel primitive-control-panel">
+                    <div class="panel-heading">
+                        <h2>Primitive Studio</h2>
+                        <div id="primitive-score" class="panel-note">Score 0</div>
+                    </div>
+                    <div class="primitive-score-strip" id="primitive-score-strip">
+                        <span>Leak</span>
+                        <span>Read</span>
+                        <span>Write</span>
+                        <span>V8</span>
+                        <span>Proof</span>
+                    </div>
+                    <div class="primitive-auto-row">
+                        <button id="btn-generate-marker">Generate Marker</button>
+                        <button id="btn-scan-before" disabled>Scan Before</button>
+                        <button id="btn-arm-trigger" disabled>Arm Trigger</button>
+                        <button id="btn-scan-after" disabled>Scan After</button>
+                        <div id="primitive-auto-status" class="primitive-mini-status">Idle</div>
+                    </div>
+                    <div class="primitive-marker-grid">
+                        <label class="field primitive-mode-field">
+                            <span>Marker Mode</span>
+                            <select id="primitive-marker-mode">
+                                <option value="ascii">ASCII</option>
+                                <option value="hex">Hex</option>
+                                <option value="pointer">Pointer</option>
+                                <option value="u32">UInt32</option>
+                                <option value="u64">UInt64</option>
+                                <option value="regex">Regex</option>
+                            </select>
+                        </label>
+                        <label class="field primitive-marker-field">
+                            <span>Controlled Marker</span>
+                            <input type="text" id="primitive-marker-query" placeholder="AAAA, 41 41 41 41, 0x41414141">
+                        </label>
+                        <label class="field small primitive-scope-field">
+                            <span>Scope</span>
+                            <select id="primitive-scope">
+                                <option value="readable">Readable</option>
+                                <option value="writable">Writable</option>
+                                <option value="heap">Heap-like</option>
+                                <option value="executable">Executable</option>
+                            </select>
+                        </label>
+                        <label class="field small primitive-bytes-field">
+                            <span>Bytes / Range</span>
+                            <select id="primitive-max-bytes">
+                                <option value="65536">64 KB</option>
+                                <option value="262144">256 KB</option>
+                                <option value="1048576">1 MB</option>
+                                <option value="4194304">4 MB</option>
+                            </select>
+                        </label>
+                        <button id="btn-primitive-scan" class="primary" disabled>Scan Marker</button>
+                    </div>
+                    <div class="primitive-leak-row">
+                        <input type="text" id="primitive-leak-input" placeholder="0x leaked address">
+                        <button id="btn-add-leak" disabled>Add Leak</button>
+                        <button id="btn-use-current-leak" disabled>Use Current</button>
+                    </div>
+                    <div id="primitive-leak-list" class="primitive-leak-list">
+                        <div class="placeholder">Tracked leaks appear here.</div>
+                    </div>
+                    <div id="primitive-checklist" class="primitive-checklist"></div>
+                    <div class="primitive-intel-row">
+                        <button id="btn-detect-v8" disabled>Detect V8</button>
+                        <button id="btn-classify-object" disabled>Classify Selected</button>
+                    </div>
+                    <div id="primitive-intel-output" class="primitive-intel-output">
+                        <div class="placeholder">V8 version and object classification appear here.</div>
+                    </div>
+                </section>
+
+                <div class="resize-handle" data-layout="primitiveLeft" role="separator" aria-orientation="vertical" tabindex="0"></div>
+
+                <div class="primitive-main-split">
+                    <section class="panel primitive-candidates-panel">
+                        <div class="panel-heading">
+                            <h2>Candidates</h2>
+                            <div id="primitive-candidate-count" class="panel-note">0 candidates</div>
+                        </div>
+                        <div id="primitive-candidate-list" class="primitive-candidate-list">
+                            <div class="placeholder">Scan a controlled marker to build candidates.</div>
+                        </div>
+                    </section>
+
+                    <div class="resize-handle" data-layout="primitiveDetail" role="separator" aria-orientation="vertical" tabindex="0"></div>
+
+                    <section class="panel primitive-proof-panel">
+                        <div class="panel-heading">
+                            <h2>Proof</h2>
+                            <div id="primitive-proof-status" class="panel-note">No candidate selected</div>
+                        </div>
+                        <div id="primitive-selected" class="primitive-selected">
+                            <span>No primitive candidate selected</span>
+                        </div>
+                        <div class="primitive-proof-actions">
+                            <button id="btn-validate-candidate-read" class="primary" disabled>Validate Read</button>
+                            <button id="btn-analyze-candidate-v8" disabled>Analyze V8</button>
+                            <button id="btn-bookmark-candidate" disabled>Bookmark</button>
+                            <input type="text" id="safe-write-pattern" value="41 5a 21 00" aria-label="Safe write pattern">
+                            <button id="btn-safe-write-validate" disabled>Safe Write</button>
+                            <button id="btn-export-primitive-proof">Export Proof</button>
+                        </div>
+                        <div id="primitive-proof-list" class="primitive-proof-list">
+                            <div class="placeholder">Proof events appear here.</div>
+                        </div>
+                        <div class="primitive-notebook-heading">
+                            <h3>Exploit Notebook</h3>
+                            <div>
+                                <button id="btn-export-notebook-md" class="ghost">Markdown</button>
+                                <button id="btn-export-notebook-html" class="ghost">HTML</button>
+                            </div>
+                        </div>
+                        <div id="primitive-notebook" class="primitive-notebook">
+                            <div class="placeholder">Notebook cells appear as evidence is collected.</div>
+                        </div>
+                    </section>
+                </div>
+            </section>
+
+            <section class="tab-panel" data-panel="modules">
+                <section class="panel modules-panel">
+                    <div class="panel-heading">
+                        <h2>Modules</h2>
+                        <div id="module-count" class="panel-note">0 modules</div>
+                    </div>
+                    <div class="module-toolbar">
+                        <input type="search" id="module-search" placeholder="Filter module, path, base">
+                    </div>
+                    <div id="module-list" class="module-list">
+                        <div class="placeholder">Attach to a process to load modules.</div>
+                    </div>
+                </section>
+                <div class="resize-handle" data-layout="modules" role="separator" aria-orientation="vertical" tabindex="0"></div>
+                <section class="panel symbols-panel">
+                    <div class="panel-heading">
+                        <h2>Symbols</h2>
+                        <div id="symbol-status" class="panel-note">Select a module</div>
+                    </div>
+                    <div id="selected-module-summary" class="selected-module-summary">
+                        <span>No module selected</span>
+                    </div>
+                    <div class="symbol-toolbar">
+                        <select id="symbol-kind">
+                            <option value="exports">Exports</option>
+                            <option value="imports">Imports</option>
+                            <option value="symbols">Debug Symbols</option>
+                        </select>
+                        <input type="search" id="symbol-query" placeholder="Filter symbol/function">
+                        <button id="btn-load-symbols" disabled>Load</button>
+                    </div>
+                    <div class="function-search-row">
+                        <input type="search" id="function-search-query" placeholder="Search functions across modules">
+                        <button id="btn-search-functions" disabled>Search All</button>
+                    </div>
+                    <div class="aslr-row">
+                        <select id="aslr-mode">
+                            <option value="absolute">Absolute -> Offset</option>
+                            <option value="offset">Offset -> Absolute</option>
+                        </select>
+                        <input type="text" id="aslr-value" placeholder="0xaddress or 0xoffset">
+                        <button id="btn-resolve-aslr" disabled>Resolve</button>
+                    </div>
+                    <div id="aslr-result" class="aslr-result">ASLR result appears here.</div>
+                    <div id="symbol-results" class="symbol-results">
+                        <div class="placeholder">Symbols appear here.</div>
+                    </div>
+                </section>
+            </section>
+
+            <section class="tab-panel" data-panel="lab">
+                <section class="panel lab-editor-panel">
+                    <div class="panel-heading">
+                        <h2>Frida Lab</h2>
+                        <div id="lab-status" class="panel-note">No script loaded</div>
+                    </div>
+                    <div class="lab-toolbar">
+                        <select id="snippet-template">
+                            <option value="">Templates</option>
+                            <option value="readPointer">Read pointer</option>
+                            <option value="hookFunction">Hook function</option>
+                            <option value="traceCalls">Trace calls</option>
+                            <option value="dumpObject">Dump object</option>
+                        </select>
+                        <button id="btn-insert-template">Insert</button>
+                        <button id="btn-load-lab-script" class="primary" disabled>Load / Reload</button>
+                        <button id="btn-unload-lab-script" disabled>Unload</button>
+                    </div>
+                    <textarea id="lab-editor" class="lab-editor" spellcheck="false"></textarea>
+                </section>
+                <div class="resize-handle" data-layout="lab" role="separator" aria-orientation="vertical" tabindex="0"></div>
+                <section class="panel lab-console-panel">
+                    <div class="panel-heading">
+                        <h2>RPC Console</h2>
+                        <button id="btn-clear-lab-output" class="ghost">Clear</button>
+                    </div>
+                    <div class="rpc-row">
+                        <input type="text" id="rpc-method" placeholder="exportedMethod">
+                        <input type="text" id="rpc-args" placeholder='["arg", 123]'>
+                        <button id="btn-call-rpc" class="primary" disabled>Call</button>
+                    </div>
+                    <div id="lab-output" class="lab-output">
+                        <div class="placeholder">RPC results and script messages appear here.</div>
+                    </div>
+                    <div class="panel-heading compact-heading">
+                        <h2>Errors</h2>
+                    </div>
+                    <div id="lab-errors" class="lab-errors">
+                        <div class="placeholder">Frida stack traces appear here.</div>
+                    </div>
+                </section>
+            </section>
+
+            <section class="tab-panel" data-panel="tracing">
+                <section class="panel trace-control-panel">
+                    <div class="panel-heading">
+                        <h2>Tracing</h2>
+                        <div id="trace-status" class="panel-note">Idle</div>
+                    </div>
+                    <div class="trace-grid">
+                        <label class="field">
+                            <span>Mode</span>
+                            <select id="trace-mode">
+                                <option value="trace">Trace calls</option>
+                                <option value="hook">Hook quick</option>
+                                <option value="breakpoint">Soft breakpoint</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Module</span>
+                            <input type="text" id="trace-module" placeholder="libc.so, chrome, module name">
+                        </label>
+                        <label class="field">
+                            <span>Symbol</span>
+                            <input type="text" id="trace-symbol" placeholder="malloc, function export">
+                        </label>
+                        <label class="field">
+                            <span>Address</span>
+                            <input type="text" id="trace-address" placeholder="0x...">
+                        </label>
+                        <label class="field">
+                            <span>Module Filter</span>
+                            <input type="text" id="trace-filter" placeholder="optional export substring">
+                        </label>
+                        <label class="field small">
+                            <span>Max Hooks</span>
+                            <input type="text" id="trace-max-hooks" value="32">
+                        </label>
+                    </div>
+                    <div class="trace-actions">
+                        <label class="check-field">
+                            <input type="checkbox" id="trace-backtrace" checked>
+                            <span>Backtrace</span>
+                        </label>
+                        <button id="btn-start-trace" class="primary" disabled>Start</button>
+                        <button id="btn-stop-trace" disabled>Stop</button>
+                        <button id="btn-export-trace">Export JSON</button>
+                        <button id="btn-clear-trace" class="ghost">Clear</button>
+                    </div>
+                </section>
+                <div class="resize-handle" data-layout="tracing" role="separator" aria-orientation="vertical" tabindex="0"></div>
+                <section class="panel trace-timeline-panel">
+                    <div class="panel-heading">
+                        <h2>Timeline</h2>
+                        <div id="timeline-count" class="panel-note">0 events</div>
+                    </div>
+                    <div id="trace-timeline" class="trace-timeline">
+                        <div class="placeholder">Attach, read, hook, call, error and crash events appear here.</div>
+                    </div>
+                </section>
+            </section>
+
+            <section class="tab-panel" data-panel="research">
+                <section class="panel workspace-panel">
+                    <div class="panel-heading">
+                        <h2>Workspace</h2>
+                        <div id="workspace-status" class="panel-note">No workspace loaded</div>
+                    </div>
+                    <div class="workspace-grid">
+                        <label class="field">
+                            <span>Name</span>
+                            <input type="text" id="workspace-name" placeholder="target workspace">
+                        </label>
+                        <button id="btn-save-workspace" class="primary">Save</button>
+                        <button id="btn-load-workspace">Load</button>
+                        <button id="btn-capture-run">Capture Run</button>
+                        <button id="btn-compare-runs">Compare Runs</button>
+                        <button id="btn-export-markdown">Markdown</button>
+                        <button id="btn-export-html">HTML</button>
+                    </div>
+                    <div id="run-compare-output" class="run-compare-output">
+                        <div class="placeholder">Run comparison appears here.</div>
+                    </div>
+                </section>
+
+                <section class="panel bookmarks-panel">
+                    <div class="panel-heading">
+                        <h2>Bookmarks</h2>
+                        <div id="bookmark-count" class="panel-note">0 bookmarks</div>
+                    </div>
+                    <div class="bookmark-toolbar">
+                        <select id="bookmark-kind">
+                            <option value="interesting-object">Interesting object</option>
+                            <option value="rwx">RWX</option>
+                            <option value="candidate-heap-object">Candidate heap object</option>
+                        </select>
+                        <input type="text" id="bookmark-note" placeholder="note for selected address">
+                        <button id="btn-add-bookmark" class="primary">Add</button>
+                    </div>
+                    <div id="bookmark-list" class="bookmark-list">
+                        <div class="placeholder">Bookmarks appear here.</div>
+                    </div>
+                </section>
+            </section>
+
+            <section class="tab-panel" data-panel="page">
+                <section class="panel page-cdp-panel">
+                    <div class="panel-heading">
+                        <h2>Chrome page (CDP)</h2>
+                        <div id="cdp-status" class="panel-note">DevTools port</div>
+                    </div>
+                    <div class="page-cdp-scroll">
+                        <p class="panel-hint">Use <strong>Launch Chrome (CDP)</strong> in the header for a dev instance (<code>--remote-debugging-port</code>, <code>--no-sandbox</code>, <code>--js-flags=--allow-natives-syntax</code>), set the port here, then <strong>List targets</strong>. Only on machines you control.</p>
+                        <div class="page-cdp-toolbar">
+                            <label class="field small">
+                                <span>Host</span>
+                                <input type="text" id="cdp-host" value="127.0.0.1" autocomplete="off">
+                            </label>
+                            <label class="field small">
+                                <span>Port</span>
+                                <input type="text" id="cdp-port" value="9222" autocomplete="off">
+                            </label>
+                            <button id="btn-cdp-list" type="button">List targets</button>
+                        </div>
+                        <label class="field">
+                            <span>Target tab</span>
+                            <select id="cdp-target-select">
+                                <option value="">List targets first…</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>JavaScript (page context)</span>
+                            <textarea id="cdp-js" class="lab-editor page-cdp-editor" rows="8" spellcheck="false" placeholder="// e.g. location.href&#10;1+1"></textarea>
+                        </label>
+                        <div class="page-cdp-actions">
+                            <button id="btn-cdp-eval" type="button" class="primary">Run JS</button>
+                            <label class="check-field inline">
+                                <input type="checkbox" id="cdp-await-promise" checked>
+                                <span>Await promises</span>
+                            </label>
+                        </div>
+                        <label class="field">
+                            <span>HTML document</span>
+                            <textarea id="cdp-html" class="lab-editor page-cdp-editor" rows="10" spellcheck="false" placeholder="&lt;!doctype html&gt;&lt;html&gt;…&lt;/html&gt;"></textarea>
+                        </label>
+                        <div class="page-cdp-actions page-cdp-actions--footer">
+                            <button id="btn-cdp-html" type="button">Load HTML (navigate data: URL)</button>
+                        </div>
+                    </div>
+                </section>
+                <div class="resize-handle" data-layout="page" role="separator" aria-orientation="vertical" tabindex="0"></div>
+                <section class="panel page-cdp-output-panel">
+                    <div class="panel-heading">
+                        <h2>CDP result</h2>
+                        <button id="btn-cdp-clear" type="button" class="ghost">Clear</button>
+                    </div>
+                    <div id="cdp-output" class="lab-output">
+                        <div class="placeholder">Results from List targets / Run JS / Load HTML.</div>
+                    </div>
+                </section>
+            </section>
+
+            <section class="tab-panel" data-panel="logs">
+                <section class="panel console-panel">
+                    <div class="panel-heading">
+                        <h2>Logs</h2>
+                        <button id="btn-clear-log" class="ghost">Clear</button>
+                    </div>
+                    <div id="log-view" class="log-view"></div>
+                </section>
+            </section>
+        </main>
+
+        <footer class="pro-status-bar">
+            <span id="status-pid">PID -</span>
+            <span id="status-arch">Arch -</span>
+            <span id="status-pointer">Ptr -</span>
+            <span id="status-range">Range -</span>
+        </footer>
+    </div>
+
+    <div id="command-overlay" class="command-overlay hidden" role="dialog" aria-modal="true">
+        <div class="command-panel">
+            <input type="search" id="command-input" placeholder="Command, module, address, log, range">
+            <div id="command-results" class="command-results"></div>
+        </div>
+    </div>
+
+    <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="false"></div>
+
+    <script src="app.js"></script>
+</body>
+</html>
