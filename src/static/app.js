@@ -10,6 +10,14 @@ const STORAGE_KEYS = {
     layouts: 'kittyV8.layouts'
 };
 
+function readmeDemoScene() {
+    const value = new URLSearchParams(window.location.search).get('readme_demo');
+    if (!value) {
+        return null;
+    }
+    return value === '1' ? 'inspect' : value;
+}
+
 const LAYOUT_VARS = {
     inspect: '--layout-inspect-left',
     workbench: '--layout-workbench-left',
@@ -3605,9 +3613,297 @@ function renderV8Analysis(payload) {
     scheduleWorkspaceSave();
 }
 
+function seedReadmeDemo(scene) {
+    const demoAddress = '0x7f2a3c001240';
+    const demoRanges = [
+        {
+            base: '0x7f2a3c000000',
+            end: '0x7f2a3c200000',
+            protection: 'rw-',
+            size: 0x200000,
+            filePath: '[heap]',
+            fileName: ''
+        },
+        {
+            base: '0x55d4e8a00000',
+            end: '0x55d4e8c00000',
+            protection: 'r-x',
+            size: 0x200000,
+            filePath: '/usr/lib/chromium/chromium',
+            fileName: 'chromium'
+        },
+        {
+            base: '0x7f2a24c00000',
+            end: '0x7f2a24e00000',
+            protection: 'r--',
+            size: 0x200000,
+            filePath: '/usr/lib/chromium/libv8.so',
+            fileName: 'libv8.so'
+        }
+    ];
+
+    state.attached = true;
+    state.pid = 8742;
+    state.processInfo = { arch: 'x64', pointerSize: 8, platform: 'linux', name: 'chromium' };
+    state.ranges = demoRanges;
+    state.modules = [
+        {
+            name: 'chromium',
+            base: '0x55d4e8000000',
+            end: '0x55d5a0000000',
+            size: 0x12000000,
+            path: '/usr/lib/chromium/chromium',
+            protections: ['r-x', 'rw-']
+        },
+        {
+            name: 'libv8.so',
+            base: '0x7f2a24000000',
+            end: '0x7f2a2ca00000',
+            size: 0x8a00000,
+            path: '/usr/lib/chromium/libv8.so',
+            protections: ['r-x', 'r--']
+        },
+        {
+            name: 'libchrome.so',
+            base: '0x7f2a18000000',
+            end: '0x7f2a1f800000',
+            size: 0x7800000,
+            path: '/usr/lib/chromium/libchrome.so',
+            protections: ['r-x']
+        },
+        {
+            name: 'libc.so.6',
+            base: '0x7f2a20000000',
+            end: '0x7f2a20200000',
+            size: 0x200000,
+            path: '/lib/x86_64-linux-gnu/libc.so.6',
+            protections: ['r-x', 'r--']
+        },
+        {
+            name: 'ld-linux-x86-64.so.2',
+            base: '0x7f2a1fc00000',
+            end: '0x7f2a1fe00000',
+            size: 0x200000,
+            path: '/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2',
+            protections: ['r-x']
+        }
+    ];
+
+    if (el.toastRegion) {
+        clearNode(el.toastRegion);
+    }
+
+    clearNode(el.procSelect);
+    const proc = document.createElement('option');
+    proc.value = String(state.pid);
+    proc.textContent = `chromium (${state.pid})`;
+    proc.selected = true;
+    el.procSelect.appendChild(proc);
+
+    el.processInfo.textContent = 'Attached • chromium • x64 • pointer compression on';
+    el.targetSummary.textContent = `PID ${state.pid} • chromium`;
+    el.moduleSelect.disabled = false;
+    renderModules();
+    el.moduleSelect.value = state.modules[0].base;
+
+    selectRange(demoRanges[0], false);
+    el.memAddress.value = demoAddress;
+    el.memOffset.value = '0x0';
+    el.readContext.textContent = '256 bytes • demo';
+    renderSelectionSummary();
+
+    const demoHex = (
+        '48b8010000000000488945f8488b053112340012488945f0488b45f04883c008' +
+        '488945e8488b45e84883780801488b4de84889cfc6080075ec31c04883c440' +
+        '415dc38b0545123400128945f48b45f4c9c3'
+    );
+    renderHexDump({ address: demoAddress, hex: demoHex.substring(0, 512) });
+    state.currentRead = { address: demoAddress, hex: demoHex.substring(0, 512) };
+
+    if (scene === 'workbench') {
+        renderSearchResults({
+            pattern: '41 41 41 41',
+            mode: 'hex',
+            results: [
+                {
+                    address: '0x7f2a3c004120',
+                    offset: 1040,
+                    size: 4,
+                    previewHex: '41 41 41 41',
+                    previewAscii: 'AAAA'
+                },
+                {
+                    address: '0x7f2a3c0188f0',
+                    offset: 6336,
+                    size: 4,
+                    previewHex: '41 41 41 41',
+                    previewAscii: 'AAAA'
+                },
+                {
+                    address: '0x55d4e8a91c20',
+                    offset: 2912,
+                    size: 4,
+                    previewHex: '41 41 41 41 c0 03 1a 43',
+                    previewAscii: 'AAAA...C'
+                }
+            ]
+        });
+        el.searchQuery.value = '41 41 41 41';
+    }
+
+    if (scene === 'v8') {
+        el.v8CageBase.value = '0x7f2a00000000';
+        renderV8Analysis({
+            address: demoAddress,
+            cageBase: '0x7f2a00000000',
+            profile: { name: 'Pointer compression' },
+            fields: [
+                { offset: 0, label: 'map', hex: '0x08241a43', kind: 'tagged', detail: 'HeapObject', decompressed: { heapObjectAddress: '0x7f2a3c080a80' } },
+                { offset: 4, label: 'properties', hex: '0x082439c0', kind: 'tagged', detail: 'FixedArray', decompressed: { heapObjectAddress: '0x7f2a3c07c000' } },
+                { offset: 8, label: 'elements', hex: '0x082475e8', kind: 'tagged', detail: 'FixedArray', decompressed: { heapObjectAddress: '0x7f2a3c090000' } },
+                { offset: 12, label: 'slot0', hex: '0x00000019', kind: 'smi', detail: 'Small integer', smiValue: 12 },
+                { offset: 16, label: 'slot1', hex: '0x08249910', kind: 'tagged', detail: 'JSObject', decompressed: { heapObjectAddress: '0x7f2a3c0a2140' } }
+            ]
+        });
+    }
+
+    if (scene === 'primitive') {
+        const heapRange = demoRanges[0];
+        const marker = buildPrimitiveCandidate({
+            address: '0x7f2a3c004120',
+            offset: 1040,
+            size: 256,
+            previewHex: '41 41 41 41 c0 03 1a 43',
+            previewAscii: 'AAAA....C',
+            range: heapRange,
+            module: state.modules[1]
+        }, 0);
+        const readCand = buildPrimitiveCandidate({
+            address: '0x7f2a3c0188f0',
+            offset: 6336,
+            size: 128,
+            previewHex: '48 8b 05 11 22 33 12',
+            previewAscii: 'H...',
+            range: heapRange,
+            module: state.modules[1]
+        }, 1);
+        state.primitiveCandidates = [marker, readCand];
+        state.primitiveSelectedId = marker.id;
+        state.primitiveLeaks = [{ id: 'leak-1', address: demoAddress, module: state.modules[1], range: heapRange, relative: '+0x1240' }];
+        state.primitiveChecks = { leak: true, marker: true, read: true, write: false, v8: true, diff: true, trace: false };
+        state.primitiveProofs = [
+            { ts: Date.now() - 120000, kind: 'read', message: `Validated 8 bytes at ${marker.address} (AAAA marker intact).` },
+            { ts: Date.now() - 60000, kind: 'v8', message: 'JSObject map decoded; cage base inferred 0x7f2a00000000.' },
+            { ts: Date.now() - 15000, kind: 'diff', message: 'After-trigger scan: +2 candidates in rw- heap range.' }
+        ];
+        el.primitiveMarkerQuery.value = 'KITTY_V8_DEMO';
+        setPrimitiveAutoStatus('After scan complete: 2 candidates (+2).', 'after');
+        renderPrimitiveStudio();
+    }
+
+    if (scene === 'modules') {
+        const v8Module = state.modules.find((module) => module.name === 'libv8.so');
+        state.selectedModule = v8Module;
+        renderSelectedModule();
+        renderModuleList();
+        el.symbolKind.value = 'symbols';
+        renderModuleSymbols({
+            kind: 'debug symbols',
+            totalScanned: 842,
+            results: [
+                {
+                    name: 'v8::internal::Heap::AllocateRaw',
+                    address: '0x7f2a26543a10',
+                    kind: 'function',
+                    type: 'FUNC',
+                    module: 'libv8.so',
+                    offset: 0x253a10
+                },
+                {
+                    name: 'v8::Object::Get',
+                    address: '0x7f2a26481200',
+                    kind: 'function',
+                    type: 'FUNC',
+                    module: 'libv8.so',
+                    offset: 0x181200
+                },
+                {
+                    name: 'v8::internal::Builtin_ArrayPush',
+                    address: '0x7f2a26890f80',
+                    kind: 'function',
+                    type: 'FUNC',
+                    module: 'libv8.so',
+                    offset: 0x490f80
+                },
+                {
+                    name: 'v8::String::NewFromUtf8',
+                    address: '0x7f2a264b2c40',
+                    kind: 'function',
+                    type: 'FUNC',
+                    module: 'libv8.so',
+                    offset: 0x1b2c40
+                },
+                {
+                    name: 'v8::internal::Deserializer::ReadData',
+                    address: '0x7f2a26677800',
+                    kind: 'function',
+                    type: 'FUNC',
+                    module: 'libv8.so',
+                    offset: 0x377800
+                }
+            ]
+        });
+        el.aslrValue.value = '0x7f2a26543a10';
+        renderAslrResolution({ relative: '+0x253a10', absolute: '0x7f2a26543a10' });
+        el.functionSearchQuery.value = 'Heap::Allocate';
+    }
+
+    if (scene === 'page') {
+        el.cdpJs.value = '({ href: location.href, ua: navigator.userAgent.slice(0, 40) })';
+        renderCdpTargets({
+            targets: [
+                {
+                    title: 'PoC — V8 typed array',
+                    url: 'https://localhost:8443/poc.html',
+                    webSocketDebuggerUrl: 'ws://127.0.0.1:9222/devtools/page/DEMO'
+                },
+                {
+                    title: 'about:blank',
+                    url: 'about:blank',
+                    webSocketDebuggerUrl: 'ws://127.0.0.1:9222/devtools/page/BLANK'
+                }
+            ]
+        });
+        appendCdpOutput('info', 'cdp_list_targets → 127.0.0.1:9222');
+        appendCdpOutput(
+            'result',
+            JSON.stringify(
+                {
+                    result: {
+                        href: 'https://localhost:8443/poc.html',
+                        ua: 'Mozilla/5.0 (Chromium demo) AppleWebKit/537.36'
+                    }
+                },
+                null,
+                2
+            )
+        );
+    }
+
+    renderProStatus();
+    updateActionState();
+    switchTab(scene);
+    log('Readme demo data loaded (synthetic, for documentation screenshots).', 'info');
+}
+
 ws.onopen = () => {
     setStatus('Connected', 'connected');
     log('Connected to KittyV8 backend.', 'success');
+    const scene = readmeDemoScene();
+    if (scene) {
+        seedReadmeDemo(scene);
+        return;
+    }
     send('list_processes');
 };
 
@@ -4178,6 +4474,6 @@ updateActionState();
 renderProStatus();
 
 const persistedTab = localStorage.getItem(STORAGE_KEYS.activeTab);
-if (persistedTab && el.tabButtons.some((button) => button.dataset.tab === persistedTab)) {
+if (!readmeDemoScene() && persistedTab && el.tabButtons.some((button) => button.dataset.tab === persistedTab)) {
     switchTab(persistedTab);
 }
